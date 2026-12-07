@@ -332,6 +332,32 @@ public class PostRepository extends PostgrestRepository<Post> {
     }
 }
 ```
+
+##### Per-request headers
+
+`@Header` declares headers once for every request of a repository. To send headers that depend on a single request
+(a request identifier, a tracing value, ...), use `withHeaders` or `withHeader`. They return a view of the repository
+sending these headers on every request it makes, the repository itself is left unchanged :
+
+```java
+import java.util.List;
+import java.util.Map;
+
+// Several headers, by name
+repository.withHeaders(Map.of("X-Request-Id", List.of("abc"), "X-Custom", List.of("a", "b")))
+        .upsert(post);
+
+// A single header
+repository.withHeader("X-Request-Id", "abc")
+        .upsert(post);
+```
+
+- The view is immutable and thread-safe, so it can be created for each request.
+- Calls can be chained, headers accumulate : `repository.withHeader("X-A", "1").withHeader("X-B", "2")`.
+- For a same key, values are **added** to those declared with `@Header` (for example `Prefer`), nothing is replaced.
+- Headers are sent by `search`, `searchAsStream`, `findOne`, `getOne`, `post`, `upsert`, `patch` and `delete`, but
+  **not** by `count`, whose `PostgrestClient` method has no headers parameter.
+
 ##### Upserts
 
 If you want to specify which properties form your unique constraint, you don't need to write the

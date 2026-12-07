@@ -70,8 +70,12 @@ public class PostgrestRepository<T> implements Repository<T> {
 
     @Override
     public Page<T> search(Object criteria, Pageable pageable) {
+        return search(criteria, pageable, Map.of());
+    }
+
+    private Page<T> search(Object criteria, Pageable pageable, Map<String, List<String>> extraHeaders) {
         List<Filter> queryParams = processorService.process(criteria);
-        Map<String, List<String>> headers = headerMap(Header.Method.GET);
+        Map<String, List<String>> headers = headerMap(Header.Method.GET, extraHeaders);
         // Add pageable if present
         if (pageable.getPageSize() > 0 && pageable.getPageNumber() >= 0) {
             headers.put("Range-Unit", List.of("items"));
@@ -100,7 +104,11 @@ public class PostgrestRepository<T> implements Repository<T> {
 
     @Override
     public Stream<T> searchAsStream(Object criteria, int pageSize, Sort sort) {
-        Function<PageRequest, Page<T>> function = pageRequest -> search(criteria, pageRequest);
+        return searchAsStream(criteria, pageSize, sort, Map.of());
+    }
+
+    private Stream<T> searchAsStream(Object criteria, int pageSize, Sort sort, Map<String, List<String>> extraHeaders) {
+        Function<PageRequest, Page<T>> function = pageRequest -> search(criteria, pageRequest, extraHeaders);
         return PageRequests.collect(function, new PageCollector.PageCollectorOptions(pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE, sort)).toStream();
     }
 
@@ -115,27 +123,43 @@ public class PostgrestRepository<T> implements Repository<T> {
 
     @Override
     public BulkResponse<T> post(List<Object> values) {
-        return client.post(annotation.resource(), new HashMap<>(), values, headerMap(UPSERT), clazz);
+        return post(values, Map.of());
+    }
+
+    private BulkResponse<T> post(List<Object> values, Map<String, List<String>> extraHeaders) {
+        return client.post(annotation.resource(), new HashMap<>(), values, headerMap(UPSERT, extraHeaders), clazz);
     }
 
     @Override
     public BulkResponse<T> post(List<Object> values, BulkOptions options) {
+        return post(values, options, Map.of());
+    }
+
+    private BulkResponse<T> post(List<Object> values, BulkOptions options, Map<String, List<String>> extraHeaders) {
         // Add return representation headers only
         return bulkService.execute(x -> client.post(annotation.resource(), new HashMap<>(), values, x.getHeaders(), clazz),
-                BulkRequest.builder().headers(headerMap(UPSERT)).build(),
+                BulkRequest.builder().headers(headerMap(UPSERT, extraHeaders)).build(),
                 options);
     }
 
     @Override
     public BulkResponse<T> upsert(List<Object> values) {
-        return client.post(annotation.resource(), getUpsertQueryParams(), values, getUpsertHeaderMap(), clazz);
+        return upsert(values, Map.of());
+    }
+
+    private BulkResponse<T> upsert(List<Object> values, Map<String, List<String>> extraHeaders) {
+        return client.post(annotation.resource(), getUpsertQueryParams(), values, getUpsertHeaderMap(extraHeaders), clazz);
     }
 
     @Override
     public BulkResponse<T> upsert(List<Object> values, BulkOptions options) {
+        return upsert(values, options, Map.of());
+    }
+
+    private BulkResponse<T> upsert(List<Object> values, BulkOptions options, Map<String, List<String>> extraHeaders) {
         // Add return representation headers only
         return bulkService.execute(x -> client.post(annotation.resource(), getUpsertQueryParams(), values, x.getHeaders(), clazz),
-                BulkRequest.builder().headers(getUpsertHeaderMap()).build(),
+                BulkRequest.builder().headers(getUpsertHeaderMap(extraHeaders)).build(),
                 options);
     }
 
@@ -155,10 +179,11 @@ public class PostgrestRepository<T> implements Repository<T> {
     /**
      * Retrieve header map for upsert
      *
+     * @param extraHeaders additional headers of the request
      * @return map of headers for upsert
      */
-    private Map<String, List<String>> getUpsertHeaderMap() {
-        Map<String, List<String>> headerMap = headerMap(UPSERT);
+    private Map<String, List<String>> getUpsertHeaderMap(Map<String, List<String>> extraHeaders) {
+        Map<String, List<String>> headerMap = headerMap(UPSERT, extraHeaders);
         headerMap.computeIfAbsent(Prefer.HEADER, x -> new ArrayList<>())
                 .add(Prefer.Resolution.MERGE_DUPLICATES);
         return headerMap;
@@ -166,20 +191,28 @@ public class PostgrestRepository<T> implements Repository<T> {
 
     @Override
     public BulkResponse<T> patch(Object criteria, Object body, BulkOptions options) {
+        return patch(criteria, body, options, Map.of());
+    }
+
+    private BulkResponse<T> patch(Object criteria, Object body, BulkOptions options, Map<String, List<String>> extraHeaders) {
         List<Filter> filters = processorService.process(criteria);
         getSelects(criteria).ifPresent(filters::add);
         return bulkService.execute(x -> client.patch(annotation.resource(), toMap(filters), body, x.getHeaders(), clazz),
-                BulkRequest.builder().headers(headerMap(PATCH)).build(),
+                BulkRequest.builder().headers(headerMap(PATCH, extraHeaders)).build(),
                 options);
     }
 
 
     @Override
     public BulkResponse<T> delete(Object criteria, BulkOptions options) {
+        return delete(criteria, options, Map.of());
+    }
+
+    private BulkResponse<T> delete(Object criteria, BulkOptions options, Map<String, List<String>> extraHeaders) {
         List<Filter> filters = processorService.process(criteria);
         getSelects(criteria).ifPresent(filters::add);
         return bulkService.execute(x -> client.delete(annotation.resource(), toMap(filters), x.getHeaders(), clazz),
-                BulkRequest.builder().headers(headerMap(DELETE)).build(),
+                BulkRequest.builder().headers(headerMap(DELETE, extraHeaders)).build(),
                 options);
     }
 
@@ -202,9 +235,14 @@ public class PostgrestRepository<T> implements Repository<T> {
      * @return Optional result
      * @throws PostgrestRequestException when search criteria result gave more than one item
      */
+    @Override
     public Optional<T> findOne(Object criteria) {
+        return findOne(criteria, Map.of());
+    }
+
+    private Optional<T> findOne(Object criteria, Map<String, List<String>> extraHeaders) {
         List<Filter> queryParams = processorService.process(criteria);
-        Map<String, List<String>> headers = headerMap(Header.Method.GET);
+        Map<String, List<String>> headers = headerMap(Header.Method.GET, extraHeaders);
 
         // Add select criteria
         getSelects(criteria).ifPresent(queryParams::add);
@@ -224,8 +262,13 @@ public class PostgrestRepository<T> implements Repository<T> {
      * @return Result object
      * @throws PostgrestRequestException no element found, or more than one item
      */
+    @Override
     public T getOne(Object criteria) {
-        return findOne(criteria).orElseThrow(
+        return getOne(criteria, Map.of());
+    }
+
+    private T getOne(Object criteria, Map<String, List<String>> extraHeaders) {
+        return findOne(criteria, extraHeaders).orElseThrow(
                 () -> new PostgrestRequestException(annotation.resource(),
                         "Search with params " + criteria + " must return one result, but found 0"));
     }
@@ -233,13 +276,145 @@ public class PostgrestRepository<T> implements Repository<T> {
     /**
      * Retrieve headerMap for a specific method
      *
-     * @param method method
+     * @param method       method
+     * @param extraHeaders additional headers of the request, appended to the ones declared with {@link Header}
      * @return header map
      */
-    private Map<String, List<String>> headerMap(Header.Method method) {
+    private Map<String, List<String>> headerMap(Header.Method method, Map<String, List<String>> extraHeaders) {
         Map<String, List<String>> map = new LinkedHashMap<>();
         Optional.ofNullable(headersMap.get(method))
                 .ifPresent(headerMap -> headerMap.forEach((key, value) -> map.computeIfAbsent(key, x -> new ArrayList<>()).addAll(value)));
+        extraHeaders.forEach((key, value) -> map.computeIfAbsent(key, x -> new ArrayList<>()).addAll(value));
         return map;
+    }
+
+    /**
+     * Create a view of this repository sending additional headers on every request it makes.
+     * <p>
+     * The headers are appended to the ones declared with {@link Header} (same key: values are added, nothing is replaced).
+     * This repository is left unchanged, the returned view is immutable and thread-safe.
+     * <p>
+     * Headers are not sent by {@link Repository#count(Object)}: {@link PostgrestClient#count} has no headers parameter.
+     *
+     * @param headers headers to send, by name
+     * @return a view of this repository sending these headers
+     */
+    public WithHeaders<T> withHeaders(Map<String, List<String>> headers) {
+        return new WithHeaders<>(this, copyOf(headers));
+    }
+
+    /**
+     * Create a view of this repository sending an additional header on every request it makes.
+     *
+     * @param key    header name
+     * @param values header values
+     * @return a view of this repository sending this header
+     * @see #withHeaders(Map)
+     */
+    public WithHeaders<T> withHeader(String key, String... values) {
+        return withHeaders(Map.of(key, List.of(values)));
+    }
+
+    private static Map<String, List<String>> copyOf(Map<String, List<String>> headers) {
+        Map<String, List<String>> copy = new LinkedHashMap<>();
+        headers.forEach((key, values) -> copy.put(Objects.requireNonNull(key), List.copyOf(values)));
+        return Collections.unmodifiableMap(copy);
+    }
+
+    /**
+     * View of a {@link PostgrestRepository} sending additional headers on every request.
+     * Immutable: {@link #withHeaders(Map)} and {@link #withHeader(String, String...)} return a new view.
+     * Headers are not sent by {@link #count(Object)}, see {@link PostgrestRepository#withHeaders(Map)}.
+     *
+     * @param <T> type of returned entity
+     */
+    public static final class WithHeaders<T> implements Repository<T> {
+
+        private final PostgrestRepository<T> repository;
+        private final Map<String, List<String>> headers;
+
+        private WithHeaders(PostgrestRepository<T> repository, Map<String, List<String>> headers) {
+            this.repository = repository;
+            this.headers = headers;
+        }
+
+        /**
+         * Create a view sending these headers in addition to the ones of this view (same key: values are added)
+         *
+         * @param additionalHeaders headers to send, by name
+         * @return a new view
+         */
+        public WithHeaders<T> withHeaders(Map<String, List<String>> additionalHeaders) {
+            Map<String, List<String>> merged = new LinkedHashMap<>();
+            headers.forEach((key, values) -> merged.put(key, new ArrayList<>(values)));
+            copyOf(additionalHeaders).forEach((key, values) -> merged.computeIfAbsent(key, x -> new ArrayList<>()).addAll(values));
+            return new WithHeaders<>(repository, copyOf(merged));
+        }
+
+        /**
+         * Create a view sending this header in addition to the ones of this view (same key: values are added)
+         *
+         * @param key    header name
+         * @param values header values
+         * @return a new view
+         */
+        public WithHeaders<T> withHeader(String key, String... values) {
+            return withHeaders(Map.of(key, List.of(values)));
+        }
+
+        @Override
+        public long count(Object criteria) {
+            return repository.count(criteria);
+        }
+
+        @Override
+        public Page<T> search(Object criteria, Pageable pageable) {
+            return repository.search(criteria, pageable, headers);
+        }
+
+        @Override
+        public Stream<T> searchAsStream(Object criteria, int pageSize, Sort sort) {
+            return repository.searchAsStream(criteria, pageSize, sort, headers);
+        }
+
+        @Override
+        public Optional<T> findOne(Object criteria) {
+            return repository.findOne(criteria, headers);
+        }
+
+        @Override
+        public T getOne(Object criteria) {
+            return repository.getOne(criteria, headers);
+        }
+
+        @Override
+        public BulkResponse<T> post(List<Object> values) {
+            return repository.post(values, headers);
+        }
+
+        @Override
+        public BulkResponse<T> post(List<Object> values, BulkOptions options) {
+            return repository.post(values, options, headers);
+        }
+
+        @Override
+        public BulkResponse<T> upsert(List<Object> values) {
+            return repository.upsert(values, headers);
+        }
+
+        @Override
+        public BulkResponse<T> upsert(List<Object> values, BulkOptions options) {
+            return repository.upsert(values, options, headers);
+        }
+
+        @Override
+        public BulkResponse<T> patch(Object criteria, Object body, BulkOptions options) {
+            return repository.patch(criteria, body, options, headers);
+        }
+
+        @Override
+        public BulkResponse<T> delete(Object criteria, BulkOptions options) {
+            return repository.delete(criteria, options, headers);
+        }
     }
 }
