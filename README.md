@@ -332,6 +332,27 @@ public class PostRepository extends PostgrestRepository<Post> {
     }
 }
 ```
+
+##### Per-request headers
+
+`@Header` declares headers once for every request of a repository. To send headers that depend on a single request
+(a request identifier, a tracing value, ...), use the overloads taking a `Map<String, List<String>> headers` :
+
+```java
+import java.util.List;
+import java.util.Map;
+
+Map<String, List<String>> headers = Map.of("X-Request-Id", List.of("abc"), "X-Custom", List.of("a", "b"));
+
+repository.upsert(List.of(post), headers);
+repository.search(criteria, Pageable.unPaged(), headers);
+```
+
+- For a same key, values are **added** to those declared with `@Header` (for example `Prefer`), nothing is replaced.
+- The given map is never modified, and nothing is kept between calls.
+- Available on `search`, `searchAsStream`, `findOne`, `getOne`, `post`, `upsert`, `patch` and `delete`.
+- **Not** available on `count`, which sends no per-request headers (`PostgrestClient#count` has no headers parameter).
+
 ##### Upserts
 
 If you want to specify which properties form your unique constraint, you don't need to write the
